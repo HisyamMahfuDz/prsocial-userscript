@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         pr.social Akun Utama (Eksperimen)
 // @namespace    muse.prsocial.utama
-// @version      0.7.0
+// @version      0.8.0
 // @description  Eksperimen akun utama pr.social di browser: scan tugas follow IG, start, klik Follow asli di Instagram, lalu api-check. Tanpa kunci API, cookie tidak dibaca.
 // @author       Muse
 // @match        https://pr.social/*
@@ -41,6 +41,9 @@
     target: '',
     reward: 0,
     gagalTombol: 0,
+    abaikan: [],        // order/target yang diabaikan sesi ini, jangan diambil lagi
+    alasanAbaikan: '',
+    cancelGagal: 0,
     jedaSampai: 0,
     cooldownBeruntun: 0,
     cooldownSampai: 0,
@@ -103,6 +106,34 @@
   }
   const COOLDOWN_DETIK = 300; // 5 menit
   const COOLDOWN_MAKS = 3;    // maks 3x cooldown beruntun, lalu berhenti
+
+  /* Tombol Follow/Ikuti tidak ketemu/tidak bisa diklik: tugas itu
+     dibatalkan (cancel) dan diabaikan, bot lanjut tugas berikutnya.
+     Batas aman: 5x gagal tombol beruntun baru berhenti total.
+     Checkpoint/challenge/feedback_required tetap berhenti total. */
+  const GAGAL_TOMBOL_MAKS = 5;
+  function keputusanGagalTombol(gagalBeruntun) {
+    return (Number(gagalBeruntun) || 0) >= GAGAL_TOMBOL_MAKS ? 'berhenti' : 'abaikan';
+  }
+  function kunciAbaikan(order, target) {
+    return order != null && order !== '' ? 'o:' + order : 't:' + String(target || '').toLowerCase();
+  }
+  function tambahAbaikan(daftar, order, target) {
+    const out = Array.isArray(daftar) ? daftar.slice() : [];
+    for (const k of [kunciAbaikan(order, target),
+        't:' + String(target || '').toLowerCase()]) {
+      if (k !== 't:' && !out.includes(k)) out.push(k);
+    }
+    return out.slice(-50);
+  }
+  function tugasDiabaikan(daftar, order, target) {
+    if (!Array.isArray(daftar)) return false;
+    return daftar.includes(kunciAbaikan(order, target)) ||
+      daftar.includes('t:' + String(target || '').toLowerCase());
+  }
+  function saringTugas(tugas, daftar) {
+    return (tugas || []).filter((t) => !tugasDiabaikan(daftar, t.id, t.target));
+  }
 
   /* Timer dihitung dari deadline tersimpan (cooldownSampai/jedaSampai),
      bukan dari hitungan loop. Jadi pindah halaman, minimize, tab
@@ -178,10 +209,11 @@
 
   function ringkasSesi(riwayat, sesiId) {
     const rows = (riwayat || []).filter((r) => !sesiId || r.sesiId === sesiId);
-    const r = { dicoba: rows.length, selesai: 0, onReview: 0, gagal: 0, totalReward: 0 };
+    const r = { dicoba: rows.length, selesai: 0, onReview: 0, gagal: 0, diabaikan: 0, totalReward: 0 };
     for (const x of rows) {
       if (x.hasil === 'selesai') r.selesai += 1;
       else if (x.hasil === 'on review') r.onReview += 1;
+      else if (x.hasil === 'diabaikan') r.diabaikan += 1;
       else if (x.hasil === 'ditolak' || x.hasil === 'gagal') r.gagal += 1;
       if (x.hasil === 'selesai' || x.hasil === 'on review') r.totalReward += Number(x.reward || 0);
     }
@@ -193,10 +225,11 @@
     const rows = (riwayat || []).filter((r) => !sesiId || r.sesiId === sesiId);
     const s = ringkasSesi(riwayat, sesiId);
     const baris = [
-      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.7.0)',
+      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.8.0)',
       'Dibuat: ' + (waktu || new Date().toLocaleString('id-ID')),
       'Ringkasan sesi: dicoba ' + s.dicoba + ', selesai ' + s.selesai +
         ', on review ' + s.onReview + ', gagal/ditolak ' + s.gagal +
+        ', diabaikan (tombol tidak ketemu) ' + s.diabaikan +
         ', total reward selesai+on review ' + s.totalReward,
       ''
     ];
@@ -253,7 +286,8 @@
     module.exports = { bersihTarget, parseTugas, slotPenuh, cooldownPR, klasifikasiStart,
       COOLDOWN_DETIK, COOLDOWN_MAKS, sisaDetik, formatHitungMundur,
       TONGGAK_LOG_COOLDOWN, tonggakLogCooldown, keadaanFollow, labelSukses, adaBahaya,
-      statusDariRespons, ringkasSesi, buatLaporan, jepit, clampPosisi,
+      statusDariRespons, ringkasSesi, buatLaporan, GAGAL_TOMBOL_MAKS,
+      keputusanGagalTombol, kunciAbaikan, tambahAbaikan, tugasDiabaikan, saringTugas, jepit, clampPosisi,
       rasioPosisi, posisiDariRasio, geserCukup, DEFAULTS };
     return;
   }
@@ -589,7 +623,7 @@
       const r = ringkasSesi(S.riwayat, S.sesiId);
       const rows = (S.riwayat || []).filter((x) => !S.sesiId || x.sesiId === S.sesiId).slice(-5);
       lp.textContent = 'Dicoba ' + r.dicoba + ' · selesai ' + r.selesai + ' · on review ' + r.onReview +
-        ' · gagal ' + r.gagal + ' · reward ' + r.totalReward +
+        ' · gagal ' + r.gagal + ' · diabaikan ' + r.diabaikan + ' · reward ' + r.totalReward +
         (rows.length ? '\n' + rows.map((x) => '• @' + x.target + ' ' + x.reward + ' | ' + x.hasil +
           ' | api-check ' + (x.apiCheckTerkirim ? 'terkirim' : 'belum') +
           '\n  ' + (x.statusServer || '(belum ada status server)')).join('\n')
@@ -652,7 +686,7 @@
 
   async function mulaiLive() {
     if (!diPR) { log('Mulai LIVE dari pr.social/tasks.', 'warn'); return; }
-    S.jalan = true; S.fase = 'scan'; S.alasan = ''; S.gagalTombol = 0; S.cooldownBeruntun = 0; S.cooldownSampai = 0;
+    S.jalan = true; S.fase = 'scan'; S.alasan = ''; S.gagalTombol = 0; S.abaikan = []; S.alasanAbaikan = ''; S.cancelGagal = 0; S.cooldownBeruntun = 0; S.cooldownSampai = 0;
     S.sesiId = 'sesi-' + Date.now(); save();
     log('LIVE mulai.', 'warn');
     putaranPR();
@@ -666,7 +700,16 @@
     }
     try {
       S.fase = 'scan'; save();
-      const { tugas, aktif } = await scanTugas();
+      const hasilScan = await scanTugas();
+      const aktif = hasilScan.aktif;
+      const tugas = saringTugas(hasilScan.tugas, S.abaikan);
+      if (aktif && (aktif.order_id || aktif.id) &&
+          tugasDiabaikan(S.abaikan, aktif.order_id || aktif.id, aktif.target || aktif.username)) {
+        S.order = aktif.order_id || aktif.id;
+        S.target = bersihTarget(aktif.target || aktif.username || S.target);
+        log('Tugas aktif @' + S.target + ' termasuk yang diabaikan, batalkan dulu...', 'warn');
+        return batalkanDanLanjut(S.alasanAbaikan || 'tombol Follow/Ikuti tidak ketemu');
+      }
       if (aktif && (aktif.order_id || aktif.id)) {
         S.order = aktif.order_id || aktif.id;
         S.target = bersihTarget(aktif.target || aktif.username || '');
@@ -676,7 +719,7 @@
         log('Tugas aktif ditemukan: @' + S.target + ' reward ' + S.reward, 'warn');
         return keInstagram();
       }
-      if (!tugas.length) { berhenti('tugas follow IG kosong'); return; }
+      if (!tugas.length) { berhenti('tugas follow IG kosong/semuanya sudah diabaikan sesi ini'); return; }
       log('Scan dapat ' + tugas.length + ' tugas, coba reward tertinggi dulu.');
       for (const t of tugas.slice(0, 10)) {
         if (!S.jalan) return;
@@ -809,6 +852,10 @@
         log('Tab Instagram selesai' + (S.hasilVerifikasi ? ' (' + S.hasilVerifikasi + ')' : '') + ', lanjut api-check.', 'ok');
         cekDanLanjut();
       }
+      if (S.fase === 'abaikan') {
+        clearInterval(pollTimer); pollTimer = null;
+        batalkanDanLanjut(S.alasanAbaikan || 'tombol Follow/Ikuti tidak ketemu');
+      }
     }, 2000);
   }
 
@@ -826,6 +873,47 @@
     S.tabBaru = false; S.fase = 'ke_ig'; save();
     log('Tab baru diblokir browser, fallback buka Instagram di tab ini.', 'warn');
     setTimeout(() => { location.href = url; }, 1200);
+  }
+
+  /* Batalkan tugas yang tombolnya tidak ketemu/tidak bisa diklik,
+     catat diabaikan, lalu lanjut scan tugas berikutnya. Cancel hanya
+     dari dashboard pr.social (tab IG tidak bisa memanggilnya). */
+  async function batalkanDanLanjut(alasan) {
+    if (!diPR) return;
+    const order = S.order, target = S.target;
+    S.abaikan = tambahAbaikan(S.abaikan, order, target);
+    mulaiCatatTugas();
+    perbaruiCatatan({ follow: 'diabaikan', followDetail: alasan, hasil: 'diabaikan',
+      waktuSelesai: sekarang(), pesan: 'diabaikan: ' + alasan });
+    S.fase = 'cancel'; save();
+    log('Diabaikan @' + target + ': ' + alasan + ' (' + S.gagalTombol + '/' +
+      GAGAL_TOMBOL_MAKS + ' gagal tombol beruntun). Batalkan tugas order ' + order + '...', 'warn');
+    let cancelOk = false, cancelMsg = '';
+    try {
+      const res = await apiPR('/api/tasks/' + encodeURIComponent(order) + '/cancel', 'POST');
+      cancelMsg = 'HTTP ' + res.status + ' ' + pesanDari(res);
+      cancelOk = (res.status >= 200 && res.status < 300) ||
+        /no active|not found|already|tidak ada|sudah/i.test(cancelMsg);
+      if (res.status === 429 || adaBahaya(cancelMsg, '')) {
+        perbaruiCatatan({ statusServer: 'cancel: ' + cancelMsg });
+        berhenti('cancel kena 429/bahaya: ' + cancelMsg); return;
+      }
+    } catch (e) { cancelMsg = String(e.message || e); }
+    perbaruiCatatan({ statusServer: 'cancel ' + (cancelOk ? 'ok' : 'gagal') + ': ' + cancelMsg });
+    log('Cancel @' + target + ': ' + cancelMsg, cancelOk ? 'ok' : 'warn');
+    S.order = null; S.target = ''; S.hasilVerifikasi = ''; S.alasanAbaikan = '';
+    if (!cancelOk) {
+      S.cancelGagal = (S.cancelGagal || 0) + 1;
+      if (S.cancelGagal >= 2) { save(); berhenti('cancel tugas diabaikan gagal 2x, berhenti agar tidak loop tugas sama: ' + cancelMsg); return; }
+    } else S.cancelGagal = 0;
+    if (keputusanGagalTombol(S.gagalTombol) === 'berhenti') {
+      save(); berhenti('tombol Follow/Ikuti gagal ' + GAGAL_TOMBOL_MAKS + 'x beruntun, berhenti total'); return;
+    }
+    if (!S.jalan) { save(); return; }
+    // Jeda pendek lalu scan tugas berikutnya, tugas ini tidak diambil lagi.
+    S.fase = 'jeda'; S.jedaSampai = Date.now() + 15000; save();
+    log('Lanjut scan tugas berikutnya sesudah jeda 15 detik.');
+    tungguJeda();
   }
 
   async function cekDanLanjut() {
@@ -936,20 +1024,25 @@
       const teks = teksTombol();
       const keadaan = keadaanFollow(teks);
       if (keadaan === 'sudah') {
-        S.hasilVerifikasi = '@' + S.target + ' sudah ' + (labelSukses(teks) || 'diikuti');
+        S.gagalTombol = 0; S.hasilVerifikasi = '@' + S.target + ' sudah ' + (labelSukses(teks) || 'diikuti');
         perbaruiCatatan({ follow: 'terverifikasi', followDetail: S.hasilVerifikasi });
         log('Sudah ' + (labelSukses(teks) || 'Diikuti') + ', selesai di tab Instagram.', 'ok');
         return balikPR();
       }
       if (keadaan === 'belum') {
         const btn = btns.find((b) => keadaanFollow([labelTombol(b), b.getAttribute('aria-label') || '']) === 'belum');
+        if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') {
+          return abaikanTugas('tombol Follow/Ikuti tidak bisa diklik (nonaktif)');
+        }
         log('Klik ' + (labelTombol(btn) || 'Ikuti') + ' sekali...');
-        btn.click();
+        try { btn.click(); } catch (e) {
+          return abaikanTugas('tombol Follow/Ikuti tidak bisa diklik: ' + String(e.message || e));
+        }
         for (let j = 0; j < 10; j++) {
           await tidur(1000);
           const teks2 = teksTombol();
           if (keadaanFollow(teks2) === 'sudah') {
-            S.hasilVerifikasi = '@' + S.target + ' tombol berubah jadi ' + (labelSukses(teks2) || 'Diikuti');
+            S.gagalTombol = 0; S.hasilVerifikasi = '@' + S.target + ' tombol berubah jadi ' + (labelSukses(teks2) || 'Diikuti');
             perbaruiCatatan({ follow: 'terverifikasi', followDetail: S.hasilVerifikasi });
             log('Follow terverifikasi: tombol berubah jadi ' + (labelSukses(teks2) || 'Diikuti') + '.', 'ok');
             return balikPR();
@@ -960,15 +1053,39 @@
             return;
           }
         }
-        berhenti('tombol Ikuti/Follow tidak berubah jadi Diikuti/Mengikuti/Following sesudah klik, berhenti agar tidak spam klik');
-        return;
+        return abaikanTugas('tombol Ikuti/Follow tidak berubah jadi Diikuti/Mengikuti/Following sesudah klik');
       }
       await tidur(1000);
     }
-    S.gagalTombol += 1; save();
-    if (S.gagalTombol >= 3) { berhenti('tombol Follow tidak ketemu 3x'); return; }
-    log('Tombol Follow belum ketemu (' + S.gagalTombol + '/3), muat ulang halaman...', 'warn');
-    setTimeout(() => location.reload(), 2000);
+    return abaikanTugas('tombol Follow/Ikuti tidak ketemu di profil @' + S.target);
+  }
+
+  /* Tugas ini diabaikan saja: dashboard pr.social yang membatalkan
+     (cancel) lalu scan tugas berikutnya. Bot TIDAK berhenti total,
+     kecuali gagal tombol sudah 5x beruntun (diputuskan di dashboard
+     sesudah cancel) atau ada checkpoint/challenge/feedback. */
+  function abaikanTugas(alasan) {
+    if (adaBahaya(document.body ? document.body.innerText.slice(0, 3000) : '', location.href) &&
+        /checkpoint|challenge|feedback_required|try again later|coba lagi nanti/i
+          .test(location.href + ' ' + (document.body ? document.body.innerText.slice(0, 3000) : ''))) {
+      berhenti('Instagram checkpoint/challenge/feedback_required, berhenti total.');
+      return;
+    }
+    S.gagalTombol = (S.gagalTombol || 0) + 1;
+    S.abaikan = tambahAbaikan(S.abaikan, S.order, S.target);
+    S.alasanAbaikan = alasan;
+    S.fase = 'abaikan';
+    perbaruiCatatan({ follow: 'diabaikan', followDetail: alasan, hasil: 'diabaikan',
+      pesan: 'diabaikan: ' + alasan });
+    save();
+    log('Diabaikan @' + S.target + ': ' + alasan + ' (' + S.gagalTombol + '/' +
+      GAGAL_TOMBOL_MAKS + '). Dashboard membatalkan tugas ini lalu lanjut tugas berikutnya.', 'warn');
+    if (S.tabBaru) {
+      setTimeout(() => { try { window.close(); } catch (e) { /* abaikan */ } }, 1000);
+      setTimeout(() => log('Tab belum tertutup otomatis, tutup tab Instagram ini manual, dashboard sudah lanjut.', 'warn'), 2500);
+    } else {
+      setTimeout(() => { location.href = 'https://pr.social/tasks'; }, 1200);
+    }
   }
 
   function balikPR() {
@@ -987,6 +1104,7 @@
     buatPanel(); pastikanTimerUI(); gambar();
     if (!S.jalan) return;
     if (diIG) putaranIG();
+    else if (diPR && S.fase === 'abaikan') batalkanDanLanjut(S.alasanAbaikan || 'tombol Follow/Ikuti tidak ketemu');
     else if (diPR && (S.fase === 'ke_pr' || S.fase === 'check')) cekDanLanjut();
     else if (diPR && S.fase === 'tunggu_ig') pantauTabIG();
     else if (diPR && S.fase === 'jeda') tungguJeda();

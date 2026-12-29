@@ -64,7 +64,11 @@ Dua tombol di panel:
 ## Bot berhenti sendiri bila
 
 - Instagram checkpoint/challenge/feedback_required/429 atau "Coba Lagi Nanti".
-- Tombol Ikuti/Follow tidak ketemu 3 kali.
+- Tombol Ikuti/Follow tidak ketemu/tidak bisa diklik/tidak berubah sesudah
+  klik: tugas itu **dibatalkan (cancel) dan diabaikan saja**, bot lanjut scan
+  tugas berikutnya (tugas/target yang sama tidak diambil lagi sesi itu).
+  Tercatat di log dan laporan sebagai **diabaikan**. Batas aman: gagal tombol
+  **5 kali beruntun** baru bot berhenti total. Follow berhasil mereset hitungan.
 - Tab baru diblokir browser: bot fallback tab yang sama dengan pesan jelas.
 - Semua tugas slot penuh/ditolak lain (slot penuh satu tugas dicari penggantinya).
 - Pesan "Your follows are being checked. Please try again in a few minutes"

@@ -46,9 +46,9 @@ const riwayat = [
   { sesiId: 's0', order: 3, target: 'lama', reward: 9, hasil: 'selesai' }
 ];
 assert.deepStrictEqual(m.ringkasSesi(riwayat, 's1'),
-  { dicoba: 2, selesai: 0, onReview: 1, gagal: 1, totalReward: 0.0043 });
+  { dicoba: 2, selesai: 0, onReview: 1, gagal: 1, diabaikan: 0, totalReward: 0.0043 });
 const laporan = m.buatLaporan(riwayat, 's1', '29 Des 2026 19.25');
-assert.ok(laporan.includes('dicoba 2, selesai 0, on review 1, gagal/ditolak 1'));
+assert.ok(laporan.includes('dicoba 2, selesai 0, on review 1, gagal/ditolak 1, diabaikan (tombol tidak ketemu) 0'));
 assert.ok(laporan.includes('@a reward 0.0043 order 1'));
 assert.ok(laporan.includes('follow: terverifikasi'));
 assert.ok(laporan.includes('api-check terkirim: ya'));
@@ -110,3 +110,30 @@ assert.strictEqual(m.tonggakLogCooldown(60, 60), false);
 assert.strictEqual(m.tonggakLogCooldown(10, 30), true);
 assert.strictEqual(m.tonggakLogCooldown(5, 10), false);
 console.log('test timer cooldown: semua lolos');
+
+// tombol tidak ketemu: abaikan tugas, lanjut berikutnya, berhenti di 5x beruntun
+assert.strictEqual(m.GAGAL_TOMBOL_MAKS, 5);
+assert.strictEqual(m.keputusanGagalTombol(1), 'abaikan');
+assert.strictEqual(m.keputusanGagalTombol(4), 'abaikan');
+assert.strictEqual(m.keputusanGagalTombol(5), 'berhenti');
+let abaikan = m.tambahAbaikan([], 111, 'targeta');
+abaikan = m.tambahAbaikan(abaikan, 111, 'targeta'); // dedupe
+assert.strictEqual(abaikan.length, 2); // kunci order + target, dedupe
+assert.strictEqual(m.tugasDiabaikan(abaikan, 111, 'lain'), true);
+assert.strictEqual(m.tugasDiabaikan(abaikan, 222, 'targeta'), true); // target sama order baru
+assert.strictEqual(m.tugasDiabaikan(abaikan, 222, 'targetb'), false);
+assert.deepStrictEqual(
+  m.saringTugas([{ id: 111, target: 'targeta' }, { id: 222, target: 'targetb' }], abaikan)
+    .map(t => t.id), [222]);
+// laporan mencatat diabaikan terpisah dari gagal
+const riwayatAbaikan = [
+  { sesiId: 's2', order: 9, target: 'x', reward: 0.003, hasil: 'diabaikan',
+    follow: 'diabaikan', followDetail: 'tombol Follow/Ikuti tidak ketemu',
+    apiCheckTerkirim: false, statusServer: 'cancel ok: HTTP 200', pesan: 'diabaikan' }
+];
+assert.strictEqual(m.ringkasSesi(riwayatAbaikan, 's2').diabaikan, 1);
+assert.strictEqual(m.ringkasSesi(riwayatAbaikan, 's2').gagal, 0);
+const lapAbaikan = m.buatLaporan(riwayatAbaikan, 's2', '29 Des 2026');
+assert.ok(lapAbaikan.includes('diabaikan (tombol tidak ketemu) 1'));
+assert.ok(lapAbaikan.includes('userscript v0.8.0'));
+console.log('test abaikan tombol tidak ketemu: semua lolos');
