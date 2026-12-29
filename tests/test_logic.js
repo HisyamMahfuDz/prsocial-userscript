@@ -1,0 +1,85 @@
+const assert = require('assert');
+const m = require('../prsocial-utama.user.js');
+
+assert.strictEqual(m.bersihTarget('@prsocial.app'), 'prsocial.app');
+assert.strictEqual(m.bersihTarget('https://www.instagram.com/lara_sawaya/?x=1'), 'lara_sawaya');
+
+const tugas = m.parseTugas({ list: { rows: [
+  { id: 1, platform: 'instagram', action: 'follow', target: '@a', reward: 0.002 },
+  { id: 2, platform: 'instagram', action: 'follow', target: '@b', reward: 0.0043 },
+  { id: 3, platform: 'tiktok', action: 'follow', target: '@c', reward: 9 },
+  { id: 4, platform: 'instagram', action: 'like', target: '@d', reward: 9 }
+] } });
+assert.deepStrictEqual(tugas.map(t => t.id), [2, 1]);
+
+assert.strictEqual(m.slotPenuh('All places are taken'), true);
+assert.strictEqual(m.slotPenuh('ok'), false);
+assert.strictEqual(m.keadaanFollow(['Follow']), 'belum');
+assert.strictEqual(m.keadaanFollow(['Following']), 'sudah');
+assert.strictEqual(m.keadaanFollow(['Requested']), 'sudah');
+assert.strictEqual(m.keadaanFollow(['Ikuti']), 'belum');
+assert.strictEqual(m.keadaanFollow(['Diikuti']), 'sudah');
+assert.strictEqual(m.keadaanFollow(['Mengikuti']), 'sudah');
+assert.strictEqual(m.keadaanFollow(['Diminta']), 'sudah');
+assert.strictEqual(m.labelSukses(['Kirim pesan', 'Diikuti']), 'Diikuti');
+assert.strictEqual(m.keadaanFollow(['Message']), 'tidak_ketemu');
+assert.strictEqual(m.adaBahaya('feedback_required Coba Lagi Nanti', ''), true);
+assert.strictEqual(m.adaBahaya('halaman profil biasa', 'https://instagram.com/x/'), false);
+assert.strictEqual(m.DEFAULTS.cap, 5);
+assert.strictEqual(m.DEFAULTS.minimize, false);
+
+// status server apa adanya, tidak dikarang
+assert.strictEqual(m.statusDariRespons({ active: { paid: true, status: 'paid' } }, '').hasil, 'selesai');
+assert.strictEqual(m.statusDariRespons({ active: { checking: true, status: 'checking' } }, '').hasil, 'on review');
+assert.strictEqual(m.statusDariRespons({ ok: true }, 'ok').hasil, 'belum');
+assert.ok(m.statusDariRespons({ ok: true }, 'ok').statusServer.includes('ok=true'));
+assert.strictEqual(m.statusDariRespons({ status: 'rejected' }, '').hasil, 'ditolak');
+assert.ok(m.statusDariRespons({}, '').statusServer.includes('tidak memberi field status'));
+
+const riwayat = [
+  { sesiId: 's1', order: 1, target: 'a', reward: 0.0043, waktuMulai: '19.20', waktuSelesai: '19.21',
+    follow: 'terverifikasi', followDetail: '@a tombol berubah jadi Diikuti',
+    apiCheckTerkirim: true, apiCheckWaktu: '19.21', hasil: 'on review', statusServer: 'checking=true', pesan: '' },
+  { sesiId: 's1', order: 2, target: 'b', reward: 0.002, waktuMulai: '19.22', waktuSelesai: '19.23',
+    follow: 'tidak terverifikasi', followDetail: '', apiCheckTerkirim: false, apiCheckWaktu: '',
+    hasil: 'gagal', statusServer: '', pesan: 'tombol tidak berubah' },
+  { sesiId: 's0', order: 3, target: 'lama', reward: 9, hasil: 'selesai' }
+];
+assert.deepStrictEqual(m.ringkasSesi(riwayat, 's1'),
+  { dicoba: 2, selesai: 0, onReview: 1, gagal: 1, totalReward: 0.0043 });
+const laporan = m.buatLaporan(riwayat, 's1', '29 Des 2026 19.25');
+assert.ok(laporan.includes('dicoba 2, selesai 0, on review 1, gagal/ditolak 1'));
+assert.ok(laporan.includes('@a reward 0.0043 order 1'));
+assert.ok(laporan.includes('follow: terverifikasi'));
+assert.ok(laporan.includes('api-check terkirim: ya'));
+assert.ok(laporan.includes('status server: checking=true'));
+assert.ok(!laporan.includes('@lama'));
+// cooldown pr.social bukan slot penuh/bahaya
+assert.strictEqual(m.cooldownPR('Your follows are being checked. Please try again in a few minutes.'), true);
+assert.strictEqual(m.klasifikasiStart('Your follows are being checked. Please try again in a few minutes.', 400), 'cooldown');
+assert.strictEqual(m.klasifikasiStart('All places are taken', 400), 'slot_penuh');
+assert.strictEqual(m.klasifikasiStart('HTTP 429', 429), 'bahaya');
+assert.strictEqual(m.klasifikasiStart('task not available', 400), 'ditolak_lain');
+assert.strictEqual(m.COOLDOWN_DETIK, 300);
+assert.strictEqual(m.COOLDOWN_MAKS, 3);
+assert.strictEqual(m.DEFAULTS.cap, 5);
+console.log('test logika userscript: semua lolos');
+
+// posisi panel/pil bisa digeser, diingat sebagai rasio, tetap dalam layar
+assert.strictEqual(m.DEFAULTS.posisi, null);
+assert.deepStrictEqual(m.clampPosisi(-50, 9999, 300, 200, 400, 800), { x: 8, y: 592 });
+assert.deepStrictEqual(m.clampPosisi(50, 60, 300, 200, 400, 800), { x: 50, y: 60 });
+// panel lebih besar dari layar: tetap di margin, tidak negatif
+assert.deepStrictEqual(m.clampPosisi(100, 100, 500, 900, 400, 800), { x: 8, y: 8 });
+const rasio = m.rasioPosisi(8, 592, 300, 200, 400, 800);
+assert.deepStrictEqual(rasio, { rx: 0, ry: 1 });
+// rasio sama di layar lebih besar: tetap pojok kiri bawah ruang gerak
+assert.deepStrictEqual(m.posisiDariRasio(rasio, 300, 200, 1000, 800), { x: 8, y: 592 });
+assert.deepStrictEqual(m.posisiDariRasio({ rx: 1, ry: 0 }, 300, 200, 400, 800), { x: 92, y: 8 });
+// rasio rusak/kosong aman
+assert.strictEqual(m.posisiDariRasio(null, 300, 200, 400, 800), null);
+assert.deepStrictEqual(m.posisiDariRasio({ rx: 9, ry: -9 }, 300, 200, 400, 800), { x: 92, y: 8 });
+// ambang drag: tap kecil bukan drag, geser jauh drag
+assert.strictEqual(m.geserCukup(2, 2), false);
+assert.strictEqual(m.geserCukup(10, 0), true);
+console.log('test posisi drag: semua lolos');
