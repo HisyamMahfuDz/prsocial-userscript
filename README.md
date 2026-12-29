@@ -38,8 +38,9 @@ Cookie pr.social dan Instagram tetap di browser, script tidak membaca/mengirim c
    tetap dijaga di dalam layar. Tap/klik biasa tetap jalan bila tidak digeser,
    tombol di panel tidak ikut drag. Klik dua kali header panel untuk
    mengembalikan posisi ke kanan bawah bawaan.
-7. **Log** dan **Laporan** ada di tab yang tertutup secara bawaan, tap untuk
-   membuka/menutup. Tombol Salin/Unduh laporan hanya muncul di tab Laporan.
+7. **Log terbuka secara bawaan** di panel, **Laporan** di tab sebelahnya;
+   tap tab untuk membuka/menutup. Tombol Salin/Unduh laporan hanya muncul
+   di tab Laporan.
 
 ## Laporan hasil tugas
 
@@ -67,8 +68,12 @@ Dua tombol di panel:
 - Tab baru diblokir browser: bot fallback tab yang sama dengan pesan jelas.
 - Semua tugas slot penuh/ditolak lain (slot penuh satu tugas dicari penggantinya).
 - Pesan "Your follows are being checked. Please try again in a few minutes"
-  adalah **cooldown pr.social**, bukan slot penuh: bot tunggu 5 menit dengan
-  hitung mundur di panel, lalu scan+start lagi otomatis. Maks 3x cooldown
+  adalah **cooldown pr.social**, bukan slot penuh: bot tunggu 5 menit, lalu
+  scan+start lagi otomatis. Hitung mundur update **tiap 1 detik** di status
+  panel, baris live di atas Log, dan pil minimize (PR ⏳ m:ss); log berkala
+  ditulis tiap menit lalu 30 dan 10 detik terakhir. Timer dihitung dari
+  deadline tersimpan, jadi tetap benar sesudah pindah halaman, minimize,
+  atau muat ulang, dan selesai tepat waktu. Maks 3x cooldown
   beruntun, sesudah itu bot berhenti. Log membedakan slot penuh, cooldown,
   dan ditolak lain. Cap yang kamu atur tidak diubah script (bawaan 5).
 - api-check belum sukses (berhenti agar tidak spam).

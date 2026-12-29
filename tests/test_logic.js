@@ -83,3 +83,30 @@ assert.deepStrictEqual(m.posisiDariRasio({ rx: 9, ry: -9 }, 300, 200, 400, 800),
 assert.strictEqual(m.geserCukup(2, 2), false);
 assert.strictEqual(m.geserCukup(10, 0), true);
 console.log('test posisi drag: semua lolos');
+
+// timer cooldown/jeda dari deadline tersimpan
+const t0 = 1000000;
+assert.strictEqual(m.sisaDetik(t0 + 300000, t0), 300);
+assert.strictEqual(m.sisaDetik(t0 + 299500, t0), 300); // ceil ke detik tampil
+assert.strictEqual(m.sisaDetik(t0 + 1000, t0), 1);
+assert.strictEqual(m.sisaDetik(t0, t0), 0);            // tepat deadline selesai
+assert.strictEqual(m.sisaDetik(t0 - 60000, t0), 0);    // lewat deadline (tab latar/muat ulang)
+assert.strictEqual(m.sisaDetik(0, t0), 0);
+assert.strictEqual(m.sisaDetik(null, t0), 0);
+// hitung mundur turun 1 detik tiap detik dari deadline yang sama
+assert.strictEqual(m.sisaDetik(t0 + 300000, t0 + 1000), 299);
+assert.strictEqual(m.sisaDetik(t0 + 300000, t0 + 61000), 239);
+assert.strictEqual(m.formatHitungMundur(300), '5:00');
+assert.strictEqual(m.formatHitungMundur(299), '4:59');
+assert.strictEqual(m.formatHitungMundur(61), '1:01');
+assert.strictEqual(m.formatHitungMundur(9), '0:09');
+assert.strictEqual(m.formatHitungMundur(0), '0:00');
+assert.strictEqual(m.formatHitungMundur(-5), '0:00');
+// log berkala hanya di tonggak, tidak spam tiap detik, tidak dobel
+assert.strictEqual(m.tonggakLogCooldown(240, 300), true);
+assert.strictEqual(m.tonggakLogCooldown(239, 240), false);
+assert.strictEqual(m.tonggakLogCooldown(60, 120), true);
+assert.strictEqual(m.tonggakLogCooldown(60, 60), false);
+assert.strictEqual(m.tonggakLogCooldown(10, 30), true);
+assert.strictEqual(m.tonggakLogCooldown(5, 10), false);
+console.log('test timer cooldown: semua lolos');

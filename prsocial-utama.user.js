@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         pr.social Akun Utama (Eksperimen)
 // @namespace    muse.prsocial.utama
-// @version      0.6.0
+// @version      0.7.0
 // @description  Eksperimen akun utama pr.social di browser: scan tugas follow IG, start, klik Follow asli di Instagram, lalu api-check. Tanpa kunci API, cookie tidak dibaca.
 // @author       Muse
 // @match        https://pr.social/*
@@ -104,6 +104,28 @@
   const COOLDOWN_DETIK = 300; // 5 menit
   const COOLDOWN_MAKS = 3;    // maks 3x cooldown beruntun, lalu berhenti
 
+  /* Timer dihitung dari deadline tersimpan (cooldownSampai/jedaSampai),
+     bukan dari hitungan loop. Jadi pindah halaman, minimize, tab
+     diperlambat browser, atau muat ulang tidak menggeser selesai:
+     sisa selalu deadline - sekarang, dan lewat deadline = 0. */
+  function sisaDetik(sampai, sekarangMs) {
+    const d = Number(sampai) || 0;
+    const n = sekarangMs == null ? Date.now() : Number(sekarangMs);
+    if (!d || d <= n) return 0;
+    return Math.ceil((d - n) / 1000);
+  }
+  function formatHitungMundur(detik) {
+    const d = Math.max(0, Math.floor(Number(detik) || 0));
+    return Math.floor(d / 60) + ':' + String(d % 60).padStart(2, '0');
+  }
+  /* Tonggak log berkala cooldown: tiap menit, lalu 30 dan 10 detik.
+     Log tidak ditulis tiap detik (spam), hitung mundur live-nya
+     tampil di status/pil/baris live tab Log yang update 1 detik. */
+  const TONGGAK_LOG_COOLDOWN = [240, 180, 120, 60, 30, 10];
+  function tonggakLogCooldown(sisa, sisaLogTerakhir) {
+    return TONGGAK_LOG_COOLDOWN.includes(sisa) && sisa !== sisaLogTerakhir;
+  }
+
   const LABEL_SUDAH = ['following', 'mengikuti', 'diikuti', 'requested', 'diminta', 'permintaan terkirim'];
   const LABEL_BELUM = ['follow', 'ikuti', 'follow back', 'ikuti balik'];
   function normalLabel(x) {
@@ -171,7 +193,7 @@
     const rows = (riwayat || []).filter((r) => !sesiId || r.sesiId === sesiId);
     const s = ringkasSesi(riwayat, sesiId);
     const baris = [
-      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.6.0)',
+      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.7.0)',
       'Dibuat: ' + (waktu || new Date().toLocaleString('id-ID')),
       'Ringkasan sesi: dicoba ' + s.dicoba + ', selesai ' + s.selesai +
         ', on review ' + s.onReview + ', gagal/ditolak ' + s.gagal +
@@ -229,7 +251,8 @@
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { bersihTarget, parseTugas, slotPenuh, cooldownPR, klasifikasiStart,
-      COOLDOWN_DETIK, COOLDOWN_MAKS, keadaanFollow, labelSukses, adaBahaya,
+      COOLDOWN_DETIK, COOLDOWN_MAKS, sisaDetik, formatHitungMundur,
+      TONGGAK_LOG_COOLDOWN, tonggakLogCooldown, keadaanFollow, labelSukses, adaBahaya,
       statusDariRespons, ringkasSesi, buatLaporan, jepit, clampPosisi,
       rasioPosisi, posisiDariRasio, geserCukup, DEFAULTS };
     return;
@@ -307,7 +330,7 @@
 
   /* ---------- panel (UI ringkas saran Claude) ---------- */
   let panel = null;
-  let tabAktif = ''; // '' tertutup | 'log' | 'laporan'
+  let tabAktif = 'log'; // log terbuka secara default | '' tertutup | 'laporan'
   let mulaiSiapSampai = 0;
   function buatPanel() {
     if (panel || !document.body) return;
@@ -346,6 +369,9 @@
         #pru-log,#pru-laporan{display:none;max-height:25dvh;overflow:auto;margin-top:8px;
           background:#0B1220;border-radius:10px;padding:8px;white-space:pre-wrap;word-break:break-word}
         #pru-log{font:11px/1.5 ui-monospace,monospace;color:#9CA3AF}
+        #pru-hitung{display:none;margin-top:8px;background:#451A03;color:#FDE68A;
+          border:1px solid #F59E0B;border-radius:10px;padding:8px 10px;
+          font:700 14px ui-monospace,monospace;text-align:center}
         #pru-laporan{font-size:12px;color:#F3F4F6}
         #pru-log .ok{color:#22C55E} #pru-log .err{color:#EF4444} #pru-log .warn{color:#F59E0B}
         #pru-laporan-aksi{display:none;gap:8px;margin-top:8px}
@@ -375,6 +401,7 @@
         <button id="pru-tab-log" type="button">Log</button>
         <button id="pru-tab-laporan" type="button">Laporan</button>
       </div>
+      <div id="pru-hitung"></div>
       <div id="pru-log"></div>
       <div id="pru-laporan"></div>
       <div id="pru-laporan-aksi">
@@ -511,7 +538,13 @@
     const titik = q('#pru-titik');
     if (titik) titik.className = S.jalan ? 'jalan' : (S.fase === 'berhenti' ? 'err' : (S.fase === 'selesai' ? 'jalan' : ''));
     const bukaTeks = q('#pru-buka-teks');
-    if (bukaTeks) bukaTeks.textContent = 'PR ' + S.selesaiHariIni + '/' + S.cap;
+    if (bukaTeks) {
+      bukaTeks.textContent = (S.fase === 'cooldown' && sisaDetik(S.cooldownSampai) > 0)
+        ? 'PR ⏳ ' + formatHitungMundur(sisaDetik(S.cooldownSampai))
+        : (S.fase === 'jeda' && sisaDetik(S.jedaSampai) > 0)
+          ? 'PR ⏳ ' + formatHitungMundur(sisaDetik(S.jedaSampai))
+          : 'PR ' + S.selesaiHariIni + '/' + S.cap;
+    }
     const bukaTitik = q('#pru-buka .titik');
     if (bukaTitik) bukaTitik.className = 'titik' + (S.jalan ? ' jalan' : '');
     const capR = q('#pru-capringkas');
@@ -525,14 +558,25 @@
     const st = q('#pru-status'), lg = q('#pru-log'), lp = q('#pru-laporan');
     if (!st || !lg) return;
     let sisaJeda = '';
-    if (S.fase === 'jeda' && S.jedaSampai > Date.now()) {
-      sisaJeda = ' · jeda ' + Math.ceil((S.jedaSampai - Date.now()) / 1000) + ' dtk';
+    let teksHitung = '';
+    if (S.fase === 'jeda' && sisaDetik(S.jedaSampai) > 0) {
+      sisaJeda = ' · jeda ' + formatHitungMundur(sisaDetik(S.jedaSampai));
+      teksHitung = '⏳ Jeda ' + formatHitungMundur(sisaDetik(S.jedaSampai)) +
+        ' — tugas berikutnya sesudah ini';
     }
-    if (S.fase === 'cooldown' && S.cooldownSampai > Date.now()) {
-      const sisa = Math.ceil((S.cooldownSampai - Date.now()) / 1000);
+    if (S.fase === 'cooldown' && sisaDetik(S.cooldownSampai) > 0) {
+      const sisa = sisaDetik(S.cooldownSampai);
       sisaJeda = '\nCooldown pr.social (follow sedang dicek): coba lagi dalam ' +
-        Math.floor(sisa / 60) + ':' + String(sisa % 60).padStart(2, '0') +
+        formatHitungMundur(sisa) +
         ' (' + (S.cooldownBeruntun || 0) + '/' + COOLDOWN_MAKS + ')';
+      teksHitung = '⏳ Cooldown ' + formatHitungMundur(sisa) + ' (' +
+        (S.cooldownBeruntun || 0) + '/' + COOLDOWN_MAKS +
+        ') — scan lagi otomatis sesudah ini';
+    }
+    const hitungEl = q('#pru-hitung');
+    if (hitungEl) {
+      hitungEl.textContent = teksHitung;
+      hitungEl.style.display = (teksHitung && tabAktif === 'log') ? 'block' : 'none';
     }
     st.textContent =
       (diPR ? 'pr.social' : diIG ? 'Instagram' : location.hostname) + ' · ' + S.fase +
@@ -551,9 +595,10 @@
           '\n  ' + (x.statusServer || '(belum ada status server)')).join('\n')
           : '\nBelum ada tugas dicoba sesi ini.');
     }
-    lg.innerHTML = logArr.slice(-30).map((x) =>
+    const htmlLog = logArr.slice(-30).map((x) =>
       '<div class="' + x.jenis + '">' + x.jam + ' ' +
       String(x.msg).replace(/[<>&"]/g, '') + '</div>').join('');
+    if (htmlLog !== gambar._htmlLog) { gambar._htmlLog = htmlLog; lg.innerHTML = htmlLog; }
     lg.style.display = tabAktif === 'log' ? 'block' : 'none';
     if (lp) lp.style.display = tabAktif === 'laporan' ? 'block' : 'none';
     const la = q('#pru-laporan-aksi');
@@ -561,7 +606,9 @@
     const tl = q('#pru-tab-log'), tp = q('#pru-tab-laporan');
     if (tl) tl.classList.toggle('aktif', tabAktif === 'log');
     if (tp) tp.classList.toggle('aktif', tabAktif === 'laporan');
-    if (tabAktif === 'log') lg.scrollTop = lg.scrollHeight;
+    if (tabAktif === 'log' && gambar._scrollLog !== htmlLog) {
+      gambar._scrollLog = htmlLog; lg.scrollTop = lg.scrollHeight;
+    }
   }
 
   /* ---------- pr.social ---------- */
@@ -663,26 +710,89 @@
     }
   }
 
+  /* Ticker UI 1 detik: khusus memperbarui hitung mundur di panel,
+     pil minimize, dan baris live tab Log. Terpisah dari loop tunggu
+     supaya tampilan tetap jalan walau loop sedang tidur, panel
+     diminimize, atau halaman baru dimuat ulang. */
+  let timerUI = null;
+  function pastikanTimerUI() {
+    if (timerUI) return;
+    timerUI = setInterval(() => {
+      if (S.fase === 'cooldown' || S.fase === 'jeda') {
+        // Ambil state terbaru (tombol Berhenti/minimize dari tab lain).
+        // Adopsi state terbaru utuh, termasuk Berhenti/minimize dari tab lain.
+        S = Object.assign({}, DEFAULTS, ambil(K_STATE, S));
+        gambar();
+        cobaSelesaikanCooldown();
+        cobaSelesaikanJeda();
+      }
+    }, 1000);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    // Tab latar diperlambat browser: begitu terlihat lagi, hitung
+    // mundur langsung benar dan deadline lewat langsung diselesaikan.
+    gambar(); cobaSelesaikanCooldown(); cobaSelesaikanJeda();
+  });
+  window.addEventListener('focus', () => {
+    gambar(); cobaSelesaikanCooldown(); cobaSelesaikanJeda();
+  });
+
+  /* Selesai cooldown tepat deadline, idempoten: dipanggil loop tunggu,
+     ticker, dan visibilitychange; yang pertama mengubah fase menang,
+     panggilan lain tidak melakukan apa-apa. */
+  function cobaSelesaikanCooldown() {
+    if (!S.jalan || S.fase !== 'cooldown' || !diPR) return false;
+    if (sisaDetik(S.cooldownSampai) > 0) return false;
+    S.fase = 'scan'; S.cooldownSampai = 0; save();
+    log('Cooldown selesai, scan+start lagi.', 'ok');
+    putaranPR();
+    return true;
+  }
+  function cobaSelesaikanJeda() {
+    if (!S.jalan || S.fase !== 'jeda' || !diPR) return false;
+    if (sisaDetik(S.jedaSampai) > 0) return false;
+    S.fase = 'scan'; S.jedaSampai = 0; save();
+    putaranPR();
+    return true;
+  }
+
+  let cooldownLoopAktif = false;
   async function tungguCooldown(msg, lanjut) {
+    if (cooldownLoopAktif && lanjut) { pastikanTimerUI(); gambar(); return; }
     if (!lanjut) S.cooldownBeruntun = (S.cooldownBeruntun || 0) + 1;
     if (S.cooldownBeruntun > COOLDOWN_MAKS) {
       berhenti('cooldown pr.social ' + COOLDOWN_MAKS + 'x beruntun masih ditolak, berhenti: ' + msg);
       return;
     }
     S.fase = 'cooldown';
-    if (!lanjut || !(S.cooldownSampai > Date.now())) S.cooldownSampai = Date.now() + COOLDOWN_DETIK * 1000;
-    save();
+    if (!lanjut || !(S.cooldownSampai > Date.now())) {
+      S.cooldownSampai = Date.now() + COOLDOWN_DETIK * 1000;
+    }
+    save(); pastikanTimerUI(); gambar();
+    const sisaAwal = sisaDetik(S.cooldownSampai);
     log('Cooldown ' + S.cooldownBeruntun + '/' + COOLDOWN_MAKS +
-      ': tunggu 5 menit, lalu scan+start lagi otomatis.', 'warn');
-    while (S.jalan && S.fase === 'cooldown' && Date.now() < S.cooldownSampai) {
-      gambar(); await tidur(1000);
-      S = Object.assign({}, DEFAULTS, ambil(K_STATE, S));
-    }
-    if (S.jalan && S.fase === 'cooldown' && diPR) {
-      S.fase = 'scan'; S.cooldownSampai = 0; save();
-      log('Cooldown selesai, scan+start lagi.', 'ok');
-      putaranPR();
-    }
+      ': tunggu ' + formatHitungMundur(sisaAwal) +
+      ', lalu scan+start lagi otomatis. Hitung mundur jalan di panel/log.', 'warn');
+    if (cobaSelesaikanCooldown()) return; // deadline sudah lewat saat muat ulang
+    cooldownLoopAktif = true;
+    let sisaLogTerakhir = sisaAwal;
+    try {
+      while (S.jalan && S.fase === 'cooldown') {
+        const sisa = sisaDetik(S.cooldownSampai);
+        if (sisa <= 0) break;
+        if (tonggakLogCooldown(sisa, sisaLogTerakhir)) {
+          sisaLogTerakhir = sisa;
+          log('Cooldown masih ' + formatHitungMundur(sisa) + ' lagi...', 'warn');
+        }
+        gambar();
+        // Tidur pas sampai detik berikutnya/deadline, tidak lebih.
+        await tidur(Math.min(1000, Math.max(50, S.cooldownSampai - Date.now())));
+        const baru = Object.assign({}, DEFAULTS, ambil(K_STATE, S));
+        if (baru.fase === 'cooldown' || !baru.jalan) S = baru;
+      }
+    } finally { cooldownLoopAktif = false; }
+    cobaSelesaikanCooldown();
   }
 
   let pollTimer = null;
@@ -777,11 +887,17 @@
   }
 
   async function tungguJeda() {
-    while (S.jalan && S.fase === 'jeda' && Date.now() < S.jedaSampai) {
-      gambar(); await tidur(1000);
-      S = Object.assign({}, DEFAULTS, ambil(K_STATE, S));
+    pastikanTimerUI(); gambar();
+    if (cobaSelesaikanJeda()) return;
+    while (S.jalan && S.fase === 'jeda') {
+      const sisa = sisaDetik(S.jedaSampai);
+      if (sisa <= 0) break;
+      gambar();
+      await tidur(Math.min(1000, Math.max(50, S.jedaSampai - Date.now())));
+      const baru = Object.assign({}, DEFAULTS, ambil(K_STATE, S));
+      if (baru.fase === 'jeda' || !baru.jalan) S = baru;
     }
-    if (S.jalan && diPR) putaranPR();
+    cobaSelesaikanJeda();
   }
 
   /* ---------- Instagram ---------- */
@@ -868,7 +984,7 @@
 
   /* ---------- mulai ---------- */
   function init() {
-    buatPanel(); gambar();
+    buatPanel(); pastikanTimerUI(); gambar();
     if (!S.jalan) return;
     if (diIG) putaranIG();
     else if (diPR && (S.fase === 'ke_pr' || S.fase === 'check')) cekDanLanjut();
