@@ -135,7 +135,7 @@ assert.strictEqual(m.ringkasSesi(riwayatAbaikan, 's2').diabaikan, 1);
 assert.strictEqual(m.ringkasSesi(riwayatAbaikan, 's2').gagal, 0);
 const lapAbaikan = m.buatLaporan(riwayatAbaikan, 's2', '29 Des 2026');
 assert.ok(lapAbaikan.includes('diabaikan (tombol tidak ketemu) 1'));
-assert.ok(lapAbaikan.includes('userscript v0.9.0'));
+assert.ok(lapAbaikan.includes('userscript v0.10.0'));
 console.log('test abaikan tombol tidak ketemu: semua lolos');
 
 // bug 29 Des 23:38: angka 429 di id JSON sukses bukan bahaya
@@ -153,3 +153,34 @@ assert.strictEqual(m.startBerhasil({ error: 'Too many requests' }, 429), false);
 assert.strictEqual(m.pesanServer({ error: 'All places are taken' }, '', 400), 'All places are taken');
 assert.strictEqual(m.klasifikasiStart(m.pesanServer({ error: 'All places are taken' }, '', 400), 400), 'slot_penuh');
 console.log('test 429 palsu di id JSON: semua lolos');
+
+// bug 30 Des 01:14: Cap selesai 200/200, LIVE mulai, Cap selesai 200/10
+// total lama terbawa padahal cap baru 10. Cap = tugas sesi ini saja.
+const tCap = Date.UTC(2026, 11, 29, 18, 16, 38); // 30 Des 01:16 WIB
+assert.strictEqual(m.tanggalUTC(tCap), '2026-12-29');
+let stCap = { cap: 10, selesaiHariIni: 200, tanggal: '2026-12-29' }; // state lama, tanpa selesaiSesi
+assert.strictEqual(m.resetHitunganCap(stCap, tCap, false), true);
+assert.strictEqual(stCap.selesaiSesi, 0);
+assert.strictEqual(m.capTercapai(stCap), false); // bukan 200/10 lagi
+stCap = { cap: 200, selesaiSesi: 200, selesaiHariIni: 200, tanggal: '2026-12-29' };
+assert.strictEqual(m.capTercapai(stCap), true); // sesi itu memang selesai 200/200
+stCap.cap = 10;
+assert.strictEqual(m.resetHitunganCap(stCap, tCap, true), true); // Mulai LIVE sesi baru
+assert.strictEqual(stCap.selesaiSesi, 0);
+assert.strictEqual(m.capTercapai(stCap), false);
+stCap.selesaiSesi = 9;
+assert.strictEqual(m.resetHitunganCap(stCap, tCap + 60000, false), false); // tanggal UTC sama, hitungan sesi utuh
+assert.strictEqual(stCap.selesaiSesi, 9);
+assert.strictEqual(m.resetHitunganCap(stCap, Date.UTC(2026, 11, 30, 0, 0, 1), false), true); // UTC berganti
+assert.strictEqual(stCap.selesaiSesi, 0);
+assert.strictEqual(stCap.tanggal, '2026-12-30');
+console.log('test cap sesi reset: semua lolos');
+
+// status sesudah api-check dicatat apa adanya, tidak dikarang selesai/review
+const stApi = m.statusDariRespons(
+  { active: { paid: false, checking: false, site_check: true, check_late: false } },
+  'active sesudah api-check');
+assert.strictEqual(stApi.statusServer,
+  'paid=false, checking=false, site_check=true, check_late=false, pesan=active sesudah api-check');
+assert.strictEqual(stApi.hasil, 'belum');
+console.log('test status api-check apa adanya: semua lolos');

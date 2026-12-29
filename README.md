@@ -19,7 +19,10 @@ Cookie pr.social dan Instagram tetap di browser, script tidak membaca/mengirim c
 
 ## Cara jalan
 
-1. Atur **cap** (batas tugas hari ini, bawaan 5) dan **jeda** (bawaan 30–90 detik).
+1. Atur **cap** (batas tugas **sesi ini**, bawaan 5) dan **jeda** (bawaan 30–90 detik).
+   Hitungan cap mulai **0 tiap Mulai LIVE** dan reset saat tanggal UTC berganti
+   (07:00 WIB); total sesi/hari sebelumnya tidak terbawa (v0.10.0, bug
+   "Cap selesai 200/10" sesudah LIVE mulai).
 2. Tekan **Scan saja (dry-run)** dulu: hanya menampilkan tugas, tidak mengambil apa pun.
 3. Kalau hasil scan masuk akal, tekan **Mulai LIVE** dua kali dalam 3 detik
    (tekan pertama tombol berubah kuning "Tekan lagi untuk LIVE").
@@ -84,7 +87,7 @@ Dua tombol di panel:
   beruntun, sesudah itu bot berhenti. Log membedakan slot penuh, cooldown,
   dan ditolak lain. Cap yang kamu atur tidak diubah script (bawaan 5).
 - api-check belum sukses (berhenti agar tidak spam).
-- Cap hari ini selesai.
+- Cap sesi ini selesai.
 
 ## Catatan
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         pr.social Akun Utama (Eksperimen)
 // @namespace    muse.prsocial.utama
-// @version      0.9.0
+// @version      0.10.0
 // @description  Eksperimen akun utama pr.social di browser: scan tugas follow IG, start, klik Follow asli di Instagram, lalu api-check. Tanpa kunci API, cookie tidak dibaca.
 // @author       Muse
 // @match        https://pr.social/*
@@ -35,8 +35,9 @@
     cap: 5,
     jedaMin: 30,
     jedaMax: 90,
-    selesaiHariIni: 0,
-    tanggal: '',
+    selesaiSesi: 0,       // tugas selesai SESI INI saja, reset tiap Mulai LIVE
+    selesaiHariIni: 0,    // warisan versi lama, tidak dipakai untuk cap
+    tanggal: '',          // tanggal UTC hitungan cap
     order: null,
     target: '',
     reward: 0,
@@ -249,7 +250,7 @@
     const rows = (riwayat || []).filter((r) => !sesiId || r.sesiId === sesiId);
     const s = ringkasSesi(riwayat, sesiId);
     const baris = [
-      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.9.0)',
+      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.10.0)',
       'Dibuat: ' + (waktu || new Date().toLocaleString('id-ID')),
       'Ringkasan sesi: dicoba ' + s.dicoba + ', selesai ' + s.selesai +
         ', on review ' + s.onReview + ', gagal/ditolak ' + s.gagal +
@@ -306,13 +307,33 @@
     return Math.hypot(Number(dx) || 0, Number(dy) || 0) > a;
   }
 
+  /* Cap menghitung tugas SESI INI saja. Total lama (mis. 200/200
+     sesi kemarin) tidak boleh terbawa: Mulai LIVE selalu reset ke 0,
+     dan tanggal UTC berganti juga reset. Bug 30 Des: LIVE mulai
+     langsung "Cap selesai 200/10" karena total lama tersimpan. */
+  function tanggalUTC(waktuMs) {
+    const d = waktuMs == null ? new Date() : new Date(waktuMs);
+    return d.toISOString().slice(0, 10);
+  }
+  function resetHitunganCap(state, waktuMs, paksa) {
+    const tgl = tanggalUTC(waktuMs);
+    if (!paksa && state.tanggal === tgl && typeof state.selesaiSesi === 'number') return false;
+    state.selesaiSesi = 0;
+    state.selesaiHariIni = 0;
+    state.tanggal = tgl;
+    return true;
+  }
+  function capTercapai(state) {
+    return (Number(state.selesaiSesi) || 0) >= (Number(state.cap) || 0);
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { bersihTarget, parseTugas, slotPenuh, cooldownPR, klasifikasiStart,
       COOLDOWN_DETIK, COOLDOWN_MAKS, sisaDetik, formatHitungMundur,
       TONGGAK_LOG_COOLDOWN, tonggakLogCooldown, keadaanFollow, labelSukses, adaBahaya,
       statusDariRespons, ringkasSesi, buatLaporan, GAGAL_TOMBOL_MAKS,
       keputusanGagalTombol, pesanServer, startBerhasil, kunciAbaikan, tambahAbaikan, tugasDiabaikan, saringTugas, jepit, clampPosisi,
-      rasioPosisi, posisiDariRasio, geserCukup, DEFAULTS };
+      rasioPosisi, posisiDariRasio, geserCukup, tanggalUTC, resetHitunganCap, capTercapai, DEFAULTS };
     return;
   }
 
@@ -331,8 +352,8 @@
 
   let S = Object.assign({}, DEFAULTS, ambil(K_STATE, {}));
   let logArr = ambil(K_LOG, []);
-  const hariIni = new Date().toISOString().slice(0, 10);
-  if (S.tanggal !== hariIni) { S.tanggal = hariIni; S.selesaiHariIni = 0; }
+  // State lama hanya punya selesaiHariIni (total lama): jangan dipakai.
+  resetHitunganCap(S, Date.now(), false);
 
   function save() { simpan(K_STATE, S); gambar(); }
   function log(msg, jenis) {
@@ -371,6 +392,20 @@
     const r = catatanAktif() || mulaiCatatTugas();
     Object.assign(r, patch || {});
     return r;
+  }
+
+  let segarkanBerjalan = false;
+  function segarkanTanggalUTC() {
+    if (segarkanBerjalan) return false;
+    segarkanBerjalan = true;
+    try {
+    if (resetHitunganCap(S, Date.now(), false)) {
+      log('Tanggal UTC berganti, hitungan cap sesi direset 0/' + S.cap + '.', 'ok');
+      save();
+      return true;
+    }
+    return false;
+    } finally { segarkanBerjalan = false; }
   }
 
   function berhenti(alasan) {
@@ -589,6 +624,7 @@
 
   function gambar() {
     if (!panel) return;
+    segarkanTanggalUTC(); // panel terbuka melewati tengah malam UTC ikut reset
     panel.classList.toggle('minimize', !!S.minimize);
     panel.classList.toggle('jalan', !!S.jalan);
     terapkanPosisi();
@@ -601,12 +637,12 @@
         ? 'PR ⏳ ' + formatHitungMundur(sisaDetik(S.cooldownSampai))
         : (S.fase === 'jeda' && sisaDetik(S.jedaSampai) > 0)
           ? 'PR ⏳ ' + formatHitungMundur(sisaDetik(S.jedaSampai))
-          : 'PR ' + S.selesaiHariIni + '/' + S.cap;
+          : 'PR ' + (S.selesaiSesi || 0) + '/' + S.cap;
     }
     const bukaTitik = q('#pru-buka .titik');
     if (bukaTitik) bukaTitik.className = 'titik' + (S.jalan ? ' jalan' : '');
     const capR = q('#pru-capringkas');
-    if (capR) capR.textContent = S.selesaiHariIni + '/' + S.cap;
+    if (capR) capR.textContent = (S.selesaiSesi || 0) + '/' + S.cap;
     const mulai = q('#pru-mulai');
     if (mulai) {
       const siap = Date.now() < mulaiSiapSampai;
@@ -710,16 +746,19 @@
   async function mulaiLive() {
     if (!diPR) { log('Mulai LIVE dari pr.social/tasks.', 'warn'); return; }
     S.jalan = true; S.fase = 'scan'; S.alasan = ''; S.gagalTombol = 0; S.abaikan = []; S.alasanAbaikan = ''; S.cancelGagal = 0; S.cooldownBeruntun = 0; S.cooldownSampai = 0;
-    S.sesiId = 'sesi-' + Date.now(); save();
-    log('LIVE mulai.', 'warn');
+    S.sesiId = 'sesi-' + Date.now();
+    resetHitunganCap(S, Date.now(), true); // sesi baru: cap mulai 0, total lama dibuang
+    save();
+    log('LIVE mulai. Cap sesi ini 0/' + S.cap + '.', 'warn');
     putaranPR();
   }
 
   async function putaranPR() {
     if (!S.jalan || !diPR) return;
-    if (S.selesaiHariIni >= S.cap) {
+    segarkanTanggalUTC();
+    if (capTercapai(S)) {
       S.jalan = false; S.fase = 'selesai'; S.alasan = 'cap hari ini selesai';
-      log('Cap selesai ' + S.selesaiHariIni + '/' + S.cap, 'ok'); save(); return;
+      log('Cap selesai ' + (S.selesaiSesi || 0) + '/' + S.cap, 'ok'); save(); return;
     }
     try {
       S.fase = 'scan'; save();
@@ -986,10 +1025,11 @@
         // Server menerima (ok) tapi tidak menyatakan selesai/review: catat jujur.
         perbaruiCatatan({ pesan: 'server menerima api-check, status akhir belum dinyatakan server' });
       }
-      S.selesaiHariIni += 1; S.order = null; S.target = ''; S.gagalTombol = 0;
-      if (S.selesaiHariIni >= S.cap) {
+      segarkanTanggalUTC();
+      S.selesaiSesi = (S.selesaiSesi || 0) + 1; S.order = null; S.target = ''; S.gagalTombol = 0;
+      if (capTercapai(S)) {
         S.jalan = false; S.fase = 'selesai'; S.alasan = 'cap hari ini selesai';
-        log('Cap selesai ' + S.selesaiHariIni + '/' + S.cap, 'ok'); save(); return;
+        log('Cap selesai ' + (S.selesaiSesi || 0) + '/' + S.cap, 'ok'); save(); return;
       }
       const jeda = Math.round(S.jedaMin + Math.random() * Math.max(0, S.jedaMax - S.jedaMin));
       S.fase = 'jeda'; S.jedaSampai = Date.now() + jeda * 1000; save();
