@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         pr.social Akun Utama (Eksperimen)
 // @namespace    muse.prsocial.utama
-// @version      0.8.0
+// @version      0.9.0
 // @description  Eksperimen akun utama pr.social di browser: scan tugas follow IG, start, klik Follow asli di Instagram, lalu api-check. Tanpa kunci API, cookie tidak dibaca.
 // @author       Muse
 // @match        https://pr.social/*
@@ -97,12 +97,36 @@
     return /follows? (are|is) being checked|being checked|try again in a few minutes|try again in \d+ minutes|sedang dicek|tunggu beberapa menit/i
       .test(String(pesan || ''));
   }
+  /* Bahaya/429 HANYA dari HTTP status 429 asli atau kata bahaya di
+     field error/message server. Angka 429 di dalam id/hash/order
+     JSON sukses BUKAN bahaya (bug 29 Des: id 383942950 memicu
+     BERHENTI palsu padahal ok:true status in_progress). */
   function klasifikasiStart(pesan, status) {
     const m = String(pesan || '');
     if (cooldownPR(m)) return 'cooldown';
-    if (status === 429 || /checkpoint|challenge|feedback_required|429/i.test(m)) return 'bahaya';
+    if (status === 429 || /checkpoint|challenge|feedback_required|too many requests/i.test(m)) return 'bahaya';
     if (slotPenuh(m)) return 'slot_penuh';
     return 'ditolak_lain';
+  }
+  /* Pesan server hanya dari field error/message/msg. Bila respons
+     JSON tanpa field itu, pesan kosong: jangan pakai teks JSON mentah
+     karena id/hash di dalamnya bisa memicu klasifikasi palsu. */
+  function pesanServer(data, teks, status) {
+    const d = data || {};
+    for (const k of ['message', 'error', 'msg']) {
+      if (typeof d[k] === 'string' && d[k]) return d[k];
+    }
+    if (data) return '';
+    return teks || ('HTTP ' + status);
+  }
+  /* Start berhasil: ok:true, atau completion/active/order/task ada,
+     atau 2xx tanpa error. completion status in_progress = berhasil,
+     lanjut follow, apa pun angka di id-nya. */
+  function startBerhasil(data, status) {
+    const d = data || {};
+    if (d.ok === true || d.completion || d.active || d.order || d.task) return true;
+    if (pesanServer(d, '', status)) return false;
+    return status >= 200 && status < 300;
   }
   const COOLDOWN_DETIK = 300; // 5 menit
   const COOLDOWN_MAKS = 3;    // maks 3x cooldown beruntun, lalu berhenti
@@ -177,7 +201,7 @@
 
   function adaBahaya(teks, url) {
     const s = (String(teks || '') + ' ' + String(url || '')).toLowerCase();
-    return /checkpoint|challenge|feedback_required|try again later|coba lagi nanti|suspicious|verify it'?s you|konfirmasi identitas|captcha|429/.test(s);
+    return /checkpoint|challenge|feedback_required|try again later|coba lagi nanti|suspicious|verify it'?s you|konfirmasi identitas|captcha|too many requests/.test(s);
   }
 
   /* Status dibaca apa adanya dari field respons server.
@@ -225,7 +249,7 @@
     const rows = (riwayat || []).filter((r) => !sesiId || r.sesiId === sesiId);
     const s = ringkasSesi(riwayat, sesiId);
     const baris = [
-      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.8.0)',
+      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.9.0)',
       'Dibuat: ' + (waktu || new Date().toLocaleString('id-ID')),
       'Ringkasan sesi: dicoba ' + s.dicoba + ', selesai ' + s.selesai +
         ', on review ' + s.onReview + ', gagal/ditolak ' + s.gagal +
@@ -287,7 +311,7 @@
       COOLDOWN_DETIK, COOLDOWN_MAKS, sisaDetik, formatHitungMundur,
       TONGGAK_LOG_COOLDOWN, tonggakLogCooldown, keadaanFollow, labelSukses, adaBahaya,
       statusDariRespons, ringkasSesi, buatLaporan, GAGAL_TOMBOL_MAKS,
-      keputusanGagalTombol, kunciAbaikan, tambahAbaikan, tugasDiabaikan, saringTugas, jepit, clampPosisi,
+      keputusanGagalTombol, pesanServer, startBerhasil, kunciAbaikan, tambahAbaikan, tugasDiabaikan, saringTugas, jepit, clampPosisi,
       rasioPosisi, posisiDariRasio, geserCukup, DEFAULTS };
     return;
   }
@@ -660,13 +684,12 @@
   }
 
   function pesanDari(res) {
-    const d = res.data || {};
-    return d.message || d.error || d.msg || res.teks || ('HTTP ' + res.status);
+    return pesanServer(res.data, res.teks, res.status);
   }
 
   async function scanTugas() {
     const res = await apiPR('/api/cabinet/tasks');
-    if (res.status === 429 || adaBahaya(res.teks, '')) throw new Error('pr.social membatasi (429/bahaya): ' + pesanDari(res));
+    if (res.status === 429 || adaBahaya(pesanDari(res), '')) throw new Error('pr.social membatasi (429/bahaya): ' + (pesanDari(res) || ('HTTP ' + res.status)));
     if (!res.data) throw new Error('Scan gagal, balasan bukan JSON HTTP ' + res.status + '. Sudah login pr.social?');
     return { tugas: parseTugas(res.data), aktif: res.data.active || null };
   }
@@ -725,15 +748,10 @@
         if (!S.jalan) return;
         const res = await apiPR('/api/tasks/' + encodeURIComponent(t.id) + '/start', 'POST');
         const msg = pesanDari(res);
-        const kelas = klasifikasiStart(msg, res.status);
-        if (kelas === 'cooldown') {
-          log('Cooldown pr.social @' + t.target + ': follow sedang dicek server, bukan slot penuh. ' + msg, 'warn');
-          return tungguCooldown(msg);
-        }
-        if (kelas === 'bahaya' || adaBahaya(msg, '')) { berhenti('pr.social 429/bahaya saat start: ' + msg); return; }
-        const ok = res.data && (res.data.ok === true || res.data.active || res.data.order || res.data.task);
-        if (ok || (res.status >= 200 && res.status < 300 && !res.data?.error)) {
-          const src = (res.data && (res.data.active || res.data.order || res.data.task)) || {};
+        // Sukses dicek DULU: ok:true/completion in_progress lanjut
+        // follow, tidak boleh kalah klasifikasi bahaya dari isi JSON.
+        if (startBerhasil(res.data, res.status)) {
+          const src = (res.data && (res.data.completion || res.data.active || res.data.order || res.data.task)) || {};
           S.order = src.order_id || src.id || t.id;
           S.target = bersihTarget(src.target || src.username || t.target);
           S.reward = Number(src.reward != null ? src.reward : t.reward);
@@ -743,6 +761,12 @@
           log('Start berhasil: @' + S.target + ' reward ' + S.reward, 'ok');
           return keInstagram();
         }
+        const kelas = klasifikasiStart(msg, res.status);
+        if (kelas === 'cooldown') {
+          log('Cooldown pr.social @' + t.target + ': follow sedang dicek server, bukan slot penuh. ' + msg, 'warn');
+          return tungguCooldown(msg);
+        }
+        if (kelas === 'bahaya' || adaBahaya(msg, '')) { berhenti('pr.social 429/bahaya saat start: ' + (msg || ('HTTP ' + res.status))); return; }
         if (kelas === 'slot_penuh') { log('Slot penuh @' + t.target + ', cari berikutnya.', 'warn'); continue; }
         log('Ditolak lain @' + t.target + ': ' + msg, 'warn');
       }

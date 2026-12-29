@@ -63,7 +63,10 @@ Dua tombol di panel:
 
 ## Bot berhenti sendiri bila
 
-- Instagram checkpoint/challenge/feedback_required/429 atau "Coba Lagi Nanti".
+- Instagram checkpoint/challenge/feedback_required atau "Coba Lagi Nanti".
+- pr.social HTTP 429 asli atau kata bahaya di field error/message server.
+  Angka 429 di dalam id/hash JSON sukses (ok:true, completion in_progress)
+  bukan bahaya: start dianggap berhasil dan bot lanjut follow (v0.9.0).
 - Tombol Ikuti/Follow tidak ketemu/tidak bisa diklik/tidak berubah sesudah
   klik: tugas itu **dibatalkan (cancel) dan diabaikan saja**, bot lanjut scan
   tugas berikutnya (tugas/target yang sama tidak diambil lagi sesi itu).

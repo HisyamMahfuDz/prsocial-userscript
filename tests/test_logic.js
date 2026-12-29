@@ -135,5 +135,21 @@ assert.strictEqual(m.ringkasSesi(riwayatAbaikan, 's2').diabaikan, 1);
 assert.strictEqual(m.ringkasSesi(riwayatAbaikan, 's2').gagal, 0);
 const lapAbaikan = m.buatLaporan(riwayatAbaikan, 's2', '29 Des 2026');
 assert.ok(lapAbaikan.includes('diabaikan (tombol tidak ketemu) 1'));
-assert.ok(lapAbaikan.includes('userscript v0.8.0'));
+assert.ok(lapAbaikan.includes('userscript v0.9.0'));
 console.log('test abaikan tombol tidak ketemu: semua lolos');
+
+// bug 29 Des 23:38: angka 429 di id JSON sukses bukan bahaya
+const respSukses = { ok: true, completion: { id: 383942950, order_id: 5093848,
+  user_id: 981502, social_account_id: 2786437, status: 'in_progress',
+  screenshot_path: null, ai_verified: null, started_at: '2026-12-29 16:38:46' } };
+assert.strictEqual(m.pesanServer(respSukses, JSON.stringify(respSukses), 200), '');
+assert.strictEqual(m.startBerhasil(respSukses, 200), true);
+assert.strictEqual(m.klasifikasiStart(m.pesanServer(respSukses, '', 200), 200), 'ditolak_lain');
+assert.strictEqual(m.adaBahaya(JSON.stringify(respSukses), ''), false);
+// 429 asli tetap bahaya: HTTP status, atau kata di field error
+assert.strictEqual(m.klasifikasiStart('', 429), 'bahaya');
+assert.strictEqual(m.klasifikasiStart('Too many requests', 400), 'bahaya');
+assert.strictEqual(m.startBerhasil({ error: 'Too many requests' }, 429), false);
+assert.strictEqual(m.pesanServer({ error: 'All places are taken' }, '', 400), 'All places are taken');
+assert.strictEqual(m.klasifikasiStart(m.pesanServer({ error: 'All places are taken' }, '', 400), 400), 'slot_penuh');
+console.log('test 429 palsu di id JSON: semua lolos');
