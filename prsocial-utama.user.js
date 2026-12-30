@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         pr.social Akun Utama (Eksperimen)
 // @namespace    muse.prsocial.utama
-// @version      0.10.0
+// @version      0.11.0
 // @description  Eksperimen akun utama pr.social di browser: scan tugas follow IG, start, klik Follow asli di Instagram, lalu api-check. Tanpa kunci API, cookie tidak dibaca.
 // @author       Muse
 // @match        https://pr.social/*
@@ -250,7 +250,7 @@
     const rows = (riwayat || []).filter((r) => !sesiId || r.sesiId === sesiId);
     const s = ringkasSesi(riwayat, sesiId);
     const baris = [
-      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.10.0)',
+      'LAPORAN BOT pr.social AKUN UTAMA (userscript v0.11.0)',
       'Dibuat: ' + (waktu || new Date().toLocaleString('id-ID')),
       'Ringkasan sesi: dicoba ' + s.dicoba + ', selesai ' + s.selesai +
         ', on review ' + s.onReview + ', gagal/ditolak ' + s.gagal +
@@ -437,6 +437,7 @@
           background:#111827;color:#F3F4F6;border:1px solid #374151;border-radius:16px;
           padding:10px 12px;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.45)}
         #prsocial-utama-panel *{box-sizing:border-box}
+        #pru-wm{text-align:center;font:800 15px system-ui,sans-serif;letter-spacing:2px;padding:2px 0 6px;background:linear-gradient(90deg,#22C55E,#38BDF8,#A78BFA,#F59E0B);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
         #prsocial-utama-panel .kepala{display:flex;align-items:center;gap:7px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
         #prsocial-utama-panel .kepala:active{cursor:grabbing}
         #pru-titik{width:9px;height:9px;border-radius:50%;background:#9CA3AF;flex:none}
@@ -466,7 +467,7 @@
           border:1px solid #F59E0B;border-radius:10px;padding:8px 10px;
           font:700 14px ui-monospace,monospace;text-align:center}
         #pru-laporan{font-size:12px;color:#F3F4F6}
-        #pru-log .ok{color:#22C55E} #pru-log .err{color:#EF4444} #pru-log .warn{color:#F59E0B}
+        #pru-log .ok{color:#22C55E} #pru-log .sukses{color:#052E16;background:linear-gradient(90deg,#4ADE80,#A3E635);font-weight:800;border-radius:6px;padding:2px 6px;margin:2px 0} #pru-log .err{color:#EF4444} #pru-log .warn{color:#F59E0B}
         #pru-laporan-aksi{display:none;gap:8px;margin-top:8px}
         #pru-laporan-aksi button{flex:1;min-height:40px;font-size:13px}
         #pru-buka{display:none;align-items:center;gap:6px;min-height:40px;border-radius:999px;padding:6px 12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -479,6 +480,7 @@
       </style>
       <button id="pru-buka" type="button" title="Tap buka panel, tahan-geser untuk pindah posisi"><span class="titik"></span><span id="pru-buka-teks">PR 0/5</span></button>
       <div class="isi">
+      <div id="pru-wm">✦ 0xMahfuDz ✦</div>
       <div class="kepala" title="Geser untuk pindah posisi panel, klik dua kali kembali ke kanan bawah"><span id="pru-titik"></span><h3>pr.social Akun Utama</h3>
         <span id="pru-capringkas"></span>
         <button id="pru-min" type="button" title="Minimize panel">−</button></div>
@@ -519,8 +521,8 @@
     };
     panel.querySelector('#pru-salin').onclick = () => salinLaporan();
     panel.querySelector('#pru-unduh').onclick = () => unduhLaporan();
-    panel.querySelector('#pru-tab-log').onclick = () => { tabAktif = tabAktif === 'log' ? '' : 'log'; gambar(); };
-    panel.querySelector('#pru-tab-laporan').onclick = () => { tabAktif = tabAktif === 'laporan' ? '' : 'laporan'; gambar(); };
+    panel.querySelector('#pru-tab-log').onclick = () => { tabAktif = 'log'; gambar(); };
+    panel.querySelector('#pru-tab-laporan').onclick = () => { tabAktif = tabAktif === 'laporan' ? 'log' : 'laporan'; gambar(); };
     for (const [id, key] of [['#pru-cap', 'cap'], ['#pru-jmin', 'jedaMin'], ['#pru-jmax', 'jedaMax']]) {
       panel.querySelector(id).onchange = (e) => {
         S[key] = Math.max(1, Number(e.target.value) || DEFAULTS[key]); save();
@@ -700,9 +702,7 @@
     const tl = q('#pru-tab-log'), tp = q('#pru-tab-laporan');
     if (tl) tl.classList.toggle('aktif', tabAktif === 'log');
     if (tp) tp.classList.toggle('aktif', tabAktif === 'laporan');
-    if (tabAktif === 'log' && gambar._scrollLog !== htmlLog) {
-      gambar._scrollLog = htmlLog; lg.scrollTop = lg.scrollHeight;
-    }
+    if (tabAktif === 'log') { gambar._scrollLog = htmlLog; lg.scrollTop = lg.scrollHeight; }
   }
 
   /* ---------- pr.social ---------- */
@@ -758,7 +758,7 @@
     segarkanTanggalUTC();
     if (capTercapai(S)) {
       S.jalan = false; S.fase = 'selesai'; S.alasan = 'cap hari ini selesai';
-      log('Cap selesai ' + (S.selesaiSesi || 0) + '/' + S.cap, 'ok'); save(); return;
+      log('★ Cap selesai ' + (S.selesaiSesi || 0) + '/' + S.cap, 'sukses'); save(); return;
     }
     try {
       S.fase = 'scan'; save();
@@ -1015,7 +1015,7 @@
       const diterima = st.hasil === 'selesai' || st.hasil === 'on review' ||
         d.ok === true || (d.active && d.active.checking === true);
       log('api-check: HTTP ' + res.status + ' ' + msg + ' | hasil: ' + st.hasil +
-        ' | status server: ' + st.statusServer, diterima ? 'ok' : 'warn');
+        ' | status server: ' + st.statusServer, diterima ? 'sukses' : 'warn');
       if (!diterima) {
         perbaruiCatatan({ hasil: st.hasil === 'ditolak' ? 'ditolak' : 'gagal',
           pesan: 'api-check belum diterima server: ' + msg });
@@ -1029,7 +1029,7 @@
       S.selesaiSesi = (S.selesaiSesi || 0) + 1; S.order = null; S.target = ''; S.gagalTombol = 0;
       if (capTercapai(S)) {
         S.jalan = false; S.fase = 'selesai'; S.alasan = 'cap hari ini selesai';
-        log('Cap selesai ' + (S.selesaiSesi || 0) + '/' + S.cap, 'ok'); save(); return;
+        log('★ Cap selesai ' + (S.selesaiSesi || 0) + '/' + S.cap, 'sukses'); save(); return;
       }
       const jeda = Math.round(S.jedaMin + Math.random() * Math.max(0, S.jedaMax - S.jedaMin));
       S.fase = 'jeda'; S.jedaSampai = Date.now() + jeda * 1000; save();
